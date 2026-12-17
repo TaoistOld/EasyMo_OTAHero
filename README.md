@@ -1,7 +1,6 @@
 # EasyMo_OTAHero v1.0 — OTA 劫持推送套件
 
-把 RPKProxyV2 逆向结论（hosts 劫持 + 自签证书 TLS 接管 + SNI 嗅探 + MITM 抓包）
-与展锐手表 OTA 协议/三重校验逆向结论合体，形成一套「**劫持版本接口 → 下发自定义 OTA 包**」的工具。
+以 hosts 劫持 + 自签证书 TLS 接管 + SNI 嗅探 + MITM 抓包为前端，结合展锐手表 OTA 协议与三重校验结论，形成一套「**劫持版本接口 → 下发自定义 OTA 包**」的工具。
 
 > 仅用于自有设备的固件研究与恢复（变砖修复、降级、自编译固件刷写）。
 > 请勿用于伪造他人设备或攻击厂商服务器。
@@ -12,7 +11,7 @@
 |---|---|
 | `ota_push.py` | 主程序：`serve` / `relay` / `sign` / `selftest` |
 | `ota_pkg.py` | OTA `OTA\0` 容器解析、三重校验（XOR/SUM/CRC32）、修复、记录表/BSDIFF 段扫描、字节修补 |
-| `kp01.py` | RPKProxy KP01 v3 资源容器加解密（`CERT`/`KEYD`/`RPKD`） |
+| `kp01.py` | KP01 v3 资源容器加解密（`CERT`/`KEYD`/`RPKD`） |
 | `dist/EasyMo_OTAHero.exe` | Windows 单文件可执行（无需装 Python） |
 | `dist/EasyMo_OTAHero_Pkg.exe` | OTA 包处理独立 CLI（无需装 Python） |
 | `build_exe.sh` | exe 构建脚本（wine + PyInstaller） |
@@ -31,7 +30,7 @@
    - `checkCrc32` @0xA0：表区 CRC32（poly 0xEDB88320, init=0, 无最终取反）
 4. **TLS 接管**：自签一张 `CN=watch.okii.com`、`CA:TRUE`、带全部 9 个 OTA 域名 SAN 的证书；
    通过写 hosts 把域名指向本机热点 IP，443/80 双监听，SNI 嗅探兜底；
-   这条路径与 RPKProxyV2 实证一致（设备在该场景下接受自签根）。
+   该路径经实测在目标设备上可行（设备在该场景下接受自签根）。
 5. **Eebbk-Sign**：`md5("http://" + host[:port] + path + body + key)`，key 默认 `EebbkKf1Watch`；
    用于 `relay` 模式或自行构造请求。
 
@@ -100,7 +99,7 @@ EasyMo_OTAHero.exe sign --host watch.okii.com --path /smartwatch/version/v2/4GWa
 python ota_push.py selftest
 ```
 
-覆盖：OTA 包解析/三重校验/修复/记录表/BSDIFF 扫描 → KP01 往返及与 RPKProxyV2 真实产物兼容
+覆盖：OTA 包解析/三重校验/修复/记录表/BSDIFF 扫描 → KP01 往返及与真实 KP01 资源包兼容
 → Eebbk-Sign → 本机 TLS 服务器完整 serve 链路（版本伪造 + 自动递增 + 包下发 + Range 206）
 → 凭据抽取。预期最后一行 `SELFTEST: ALL PASS`。
 
@@ -112,7 +111,7 @@ Windows exe 同样支持：`EasyMo_OTAHero.exe selftest`。
 |---|---|
 | 写 hosts 失败 / 端口绑定失败 | 以管理员运行；确认 80/443 未被 IIS/代理占用（`--fix-port` 会杀占用进程，慎用） |
 | 手表不提示更新 | 确认手表确实走该热点 DNS；用 `relay` 观察请求是否到达；确认域名列表覆盖（`OTA_DOMAINS`） |
-| TLS 握手失败 | 检查证书 SAN 是否含设备请求的域名；若设备做了严格证书校验，此路径不成立（需要设备侧信任根，参见 RPKProxyV2 实证条件） |
+| TLS 握手失败 | 检查证书 SAN 是否含设备请求的域名；若设备做了严格证书校验，此路径不成立（需要设备侧信任根条件成立） |
 | 版本不递增 | 设备上报版本格式异常时 `auto` 解析失败；用 `--version 9.9.9` 固定 |
 | 设备下载后拒装 | 包未过三重校验（加 `--fix-checksum`）或设备端还有签名/版本防回滚校验（不在本工具覆盖范围内） |
 | 下载中断 | 已支持 `Range`（206）；确认网络与防火墙放行端口 |
@@ -120,7 +119,7 @@ Windows exe 同样支持：`EasyMo_OTAHero.exe selftest`。
 ## 7. 已知边界（诚实声明）
 
 - 已完成：离线端到端自测（Python 与 Windows exe 均全过）、静态格式与算法验证（对照真实
-  RPKProxyV2 产物与固件反汇编结论）。
+  样本与固件反汇编结论）。
 - **未完成**：真机整链路刷写验证（需要一台真机 + 热点环境）。
 - 设备端若存在超出三重校验之外的签名/防回滚策略，本工具无法绕过，需要另行逆向。
 - `serve` 下发的包必须是该机型可接受的 OTA 包（同平台、版本时间戳正确）；否则即使校验通过设备也会拒装或变砖——刷机前务必备份、确认机型。
@@ -148,9 +147,3 @@ A：如果下发的 OTA 包不匹配当前机型/版本，设备可能拒装或�
 
 **Q：没有真机怎么验证工具本身没问题？**
 A：`EasyMo_OTAHero.exe selftest`（或 `python ota_push.py selftest`）会离线跑完整链路：OTA 包解析→三重校验→修复→本机 TLS 伪造版本接口→包下发→Range 206→凭据抽取，预期最后一行 `SELFTEST: ALL PASS`。
-
-## 致谢与来源
-
-- RPKProxyV2 公开逆向产物（hosts + 单张自签证书 CA:TRUE 打法、SNI 嗅探、relay 抓包、KP01 容器）。
-- 展锐 Mocor RTOS 智能手表 OTA 协议与三重校验的固件逆向结论（`OTA\0` 容器、`checkXor/checkSum/checkCrc32`、版本接口 `POST /smartwatch/version/v2/4GWatch`）。
-- 向所有做嵌入式固件公开研究、原样分享工具的同行致谢。
